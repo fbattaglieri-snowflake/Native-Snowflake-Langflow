@@ -61,6 +61,7 @@
       <div class="limit reveal"><b>Queries run as the service</b><p>They are limited to the role you select. Running as the signed-in user exists but is off by default.</p></div>
       <div class="limit reveal"><b>One instance</b><p>The Langflow database sits on a block volume, so the service runs a single replica.</p></div>
       <div class="limit reveal"><b>Cortex Analyst returns the full record</b><p>Outside Tool Mode the node gives back the API response as JSON, which uses more tokens in a prompt. A question it cannot turn into SQL comes back as text with no rows.</p></div>
+      <div class="limit reveal"><b>New Decision nodes need one change</b><p>They start with <code>snowflake-decision-fast</code>, which is not part of the Public Preview and fails with <code>unknown model</code>. Select <code>snowflake-decision</code>. The example flows already use it.</p></div>
       <div class="limit reveal"><b>Decision ratings vary</b><p>In comparisons they are close to each other and change from one run to the next.</p></div>
     </div>
   </div>
