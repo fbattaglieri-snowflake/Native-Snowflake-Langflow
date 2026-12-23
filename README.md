@@ -307,7 +307,7 @@ flowchart LR
 | Node | Class | What it does |
 |---|---|---|
 | ❄️ Custom Tool | `SnowflakeCustomTool` | Turns a stored procedure, a function (UDF) or a table function (UDTF) into a tool. Parameters are read with `DESCRIBE`; you can edit them, choose a warehouse and set a timeout (1–600 s). It can run the routine directly or hand it to an agent as a tool. |
-| ❄️ Decision | `SnowflakeDecision` | Asks a Snowflake decision model to choose an option, give a score, or rate a statement. Returns a confidence value and has separate outputs for high and low confidence, so the flow can branch. Select `snowflake-decision`: the preselected `snowflake-decision-fast` is not part of the Public Preview (see [Known limitations](#14-known-limitations)). |
+| ❄️ Decision | `SnowflakeDecision` | Asks a Snowflake decision model to choose an option, give a score, or rate a statement. Returns a confidence value and has separate outputs for high and low confidence, so the flow can branch. Uses `snowflake-decision` (Public Preview, needs cross-region inference). |
 | ❄️ AI Redact | `SnowflakeAIRedact` | Finds or masks personal data with `AI_REDACT` (13 categories such as name, email, phone, address, payment card). Long texts are split automatically to respect the token limit. |
 | ❄️ AI Complete | `SnowflakeAIComplete` | Calls `AI_COMPLETE` with a prompt. Can force a JSON schema for the answer and can read images, audio, video and documents from a stage. |
 | ❄️ AI Function | `SnowflakeAIFunction` | One node for 14 task functions: `AI_CLASSIFY`, `AI_FILTER`, `AI_EXTRACT`, `AI_SENTIMENT`, `AI_SUMMARIZE`, `AI_SUMMARIZE_AGG`, `AI_AGG`, `AI_TRANSLATE`, `AI_SIMILARITY`, `AI_TRANSCRIBE`, `AI_PARSE_DOCUMENT`, `AI_EMBED`, `AI_MULTI_EMBED`, `AI_COUNT_TOKENS`. Works on table columns and on files in stages. |
@@ -599,7 +599,6 @@ Before rolling out, also rehearse the database migration on a copy of `/persist`
 - **External volumes have not been tested.** Creating an external volume is implemented, but it has never been run against a real cloud bucket.
 - **Cortex Analyst output.** Cortex Analyst is called through its REST API. Outside Tool Mode, the node's `Message` output is the full API record (request, generated SQL, result rows) as JSON, not only the answer. This is expected. A prompt that receives it gets the whole record, which uses more tokens; in Tool Mode an agent receives the result of the tool call.
 - **User profile memory** is implemented and unit-tested, but has not yet been exercised in an end-to-end flow.
-- **Decision: change the preselected model.** A new `Decision` node starts with `snowflake-decision-fast`, which is not part of the Public Preview of Snowflake Decision: the node fails with `unknown model`. Select `snowflake-decision` (Public Preview, needs cross-region inference). The example flows already use it.
 - **Single replica.** With the Langflow database on the block volume, run one instance. For more, use Snowflake Postgres as described in the deployment guide.
 - **Only AWS has been tested.**
 
@@ -629,9 +628,11 @@ Say what you were doing, what you expected, what happened (with the error code),
 
 ### v0.8.6
 
-**Examples and documentation of 2026-12-23**
+**Decision model, 2026-12-23**
 
-- Examples 3 and 4 and the skill patterns use `snowflake-decision` instead of `snowflake-decision-fast`, which is not part of the Public Preview and now answers `unknown model`. The two models score differently: check your confidence thresholds again. No change to the image: new `Decision` nodes still start with the old value.
+- Decision: `snowflake-decision` is the only model. `snowflake-decision-fast` is not part of the Public Preview and `AI_COMPLETE` refuses it. **Behaviour change:** a flow saved with it fails and names the replacement; the model is not swapped silently, because the two score differently. After changing it, choose your thresholds again on cases whose outcome you know.
+- Decision: limits follow the current Snowflake documentation, checked live: 64 questions, 2 to 255 options or levels, `noul` criteria with one key or both.
+- Examples 3 and 4 and the skill patterns use the new model.
 
 **Fixes of 2026-11-16 (negative-path sweep)**
 Every Snowflake node was run live against an object that does not exist, an object outside the flow Context and bad or empty input (`37` cases). What it found, all fixed:

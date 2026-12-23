@@ -265,9 +265,7 @@ Outputs: `message` (Message), `telemetry` (JSON)
 
 ### `SnowflakeDecision` · Decision
 
-Official Snowflake Decision component powered by AI_COMPLETE with 'snowflake-decision-fast' (low latency, 2..16 choice options, 32k token limit) and 'snowflake-decision' (high accuracy, 2..32 choice options, 256 KiB limit), supporting choice, score (0..n-1)...
-
-**Set `model` to `snowflake-decision`.** The preselected `snowflake-decision-fast` is not part of the Public Preview and fails with `unknown model`.
+Official Snowflake Decision component powered by AI_COMPLETE with 'snowflake-decision', supporting choice (2..255 options), score (0..n-1) and noul questions (1..64 questions), Single State & Table-Level Processing, and confidence-based routing.
 
 Outputs: `decision_object` (JSON), `high_confidence_route` (JSON), `low_confidence_route` (JSON), `summary` (Message), `table_decisions` (Table)
 
@@ -276,7 +274,7 @@ Outputs: `decision_object` (JSON), `high_confidence_route` (JSON), `low_confiden
 | `confidence_threshold` | `0.7` |  |  |
 | `evaluation_mode` | `Single State (Text / JSON Input)` | `Single State (Text / JSON Input)`, `Table-Level Processing (Database.Schema.Table)` |  |
 | `include_none_of_these` | `True` |  |  |
-| `model` | `snowflake-decision-fast` | `snowflake-decision-fast`, `snowflake-decision` |  |
+| `model` | `snowflake-decision` | `snowflake-decision` |  |
 | `noul_threshold` | `0.7` |  |  |
 | `question_criteria_json` | `{   "billing": "Payment, invoice, or subscription issues"...` |  | Message |
 | `question_id` | `department` |  |  |
