@@ -38,6 +38,7 @@ from lfx_snowflake.fastapi_live_bridge import (
     heal_sqlite_invalid_uuid_rows,
 )
 from lfx_snowflake.governance.provisioner import SnowflakeObjectProvisioner
+from lfx_snowflake.providers.registry import SnowflakeProviderError
 from lfx_snowflake.native_category_components.llm_operations.snowflake_ai_complete import (
     SnowflakeAICompleteComponent,
 )
@@ -125,17 +126,19 @@ def test_w2_r9_01_custom_tool_snowsight_alignment_and_object_rejection() -> None
 
 
 def test_w2_r9_02_decision_official_ai_complete_models_and_question_types(monkeypatch) -> None:
-    """Verify W2-R9-02: [ ❄️ ] Decision uses snowflake-decision-fast & snowflake-decision with choice, score (0..n-1), and noul."""
-    assert SUPPORTED_DECISION_MODELS == ("snowflake-decision-fast", "snowflake-decision")
+    """Verify W2-R9-02: [ ❄️ ] Decision uses snowflake-decision with choice, score (0..n-1), and noul."""
+    assert SUPPORTED_DECISION_MODELS == ("snowflake-decision",)
     assert SUPPORTED_DECISION_QUESTION_TYPES == ("choice", "score", "noul")
 
-    # Normalized confidence formula: (n * p_max - 1) / (n - 1)
-    assert pytest.approx(SnowflakeDecisionEngine.compute_confidence([0.85, 0.10, 0.05])) == (3 * 0.85 - 1) / 2
-    assert pytest.approx(SnowflakeDecisionEngine.compute_confidence([0.25, 0.25, 0.25, 0.25])) == 0.0
+    # Documented confidence formula: 1 - H / ln(n), checked on the documented example
+    assert SnowflakeDecisionEngine.compute_confidence(
+        [0.001281328317600061, 0.996398485837644, 0.002320185844756006]
+    ) == pytest.approx(0.9761490166192129)
+    assert SnowflakeDecisionEngine.compute_confidence([0.25, 0.25, 0.25, 0.25]) == pytest.approx(0.0, abs=1e-9)
 
     # Multi-question evaluation across choice, score (0..n-1), and noul
     res = SnowflakeDecisionEngine.evaluate_decision(
-        model="snowflake-decision-fast",
+        model="snowflake-decision",
         state="Customer reports a production billing outage and is very angry.",
         questions={
             "department": {
@@ -164,7 +167,7 @@ def test_w2_r9_02_decision_official_ai_complete_models_and_question_types(monkey
     )
     sql = res["sql_preview"]
     assert "AI_COMPLETE(" in sql
-    assert "model => 'snowflake-decision-fast'" in sql
+    assert "model => 'snowflake-decision'" in sql
     assert "TO_JSON(" in sql
     assert "return_error_details => TRUE" in sql
     for forbidden in ("model_parameters", "response_format", "streaming", "guardrails", "temperature", "top_p"):
@@ -182,26 +185,28 @@ def test_w2_r9_02_decision_official_ai_complete_models_and_question_types(monkey
     expected_weighted = sum(int(k) * float(v) for k, v in probs.items())
     assert pytest.approx(frust["score"], rel=1e-5) == expected_weighted
 
-    # Noul is in ~0.08..0.92
-    assert 0.08 <= answers["is_urgent"]["noul"] <= 0.92
+    assert 0.0 <= answers["is_urgent"]["noul"] <= 1.0
 
-    # Enforce noul_threshold <= 0.92 and choice option limits (16 for fast, 32 for standard)
-    with pytest.raises(ValueError, match="0.92"):
-        SnowflakeDecisionEngine.evaluate_decision(
-            model="snowflake-decision-fast",
-            state="test",
-            questions={"q1": {"type": "noul", "instructions": "urgent?"}},
-            noul_threshold=0.95,
-        )
+    # Documented limits: 64 questions, 2..255 options; noul thresholds are probabilities
+    noul = {"type": "noul", "instructions": "urgent?"}
+    with pytest.raises(ValueError, match="noul_threshold"):
+        SnowflakeDecisionEngine.evaluate_decision(state="test", questions={"q1": noul}, noul_threshold=1.2)
+    with pytest.raises(ValueError, match="64"):
+        SnowflakeDecisionEngine.evaluate_decision(state="test", questions={f"q{i}": noul for i in range(65)})
+    for count, accepted in ((255, True), (256, False)):
+        pick = {"q1": {"type": "choice", "instructions": "pick", "criteria": {f"opt_{i}": f"Option {i}" for i in range(count)}}}
+        if accepted:
+            assert SnowflakeDecisionEngine.evaluate_decision(state="test", questions=pick)["model"] == "snowflake-decision"
+        else:
+            with pytest.raises(ValueError, match="255"):
+                SnowflakeDecisionEngine.evaluate_decision(state="test", questions=pick)
+    one_sided = SnowflakeDecisionEngine.evaluate_decision(state="test", questions={"q1": {**noul, "criteria": {"true": "a blocker"}}})
+    assert "'criteria': {'true': 'a blocker'}" in one_sided["sql_preview"]
 
-    too_many_fast = {f"opt_{i}": f"Option {i}" for i in range(17)}
-    with pytest.raises(ValueError, match="16"):
-        SnowflakeDecisionEngine.evaluate_decision(
-            model="snowflake-decision-fast",
-            state="test",
-            questions={"q1": {"type": "choice", "instructions": "pick", "criteria": too_many_fast}},
-            include_none_of_these=False,
-        )
+    # A flow saved with the retired model fails and names the replacement; the model is never swapped silently
+    with pytest.raises(SnowflakeProviderError, match="Select 'snowflake-decision'"):
+        SnowflakeDecisionEngine.evaluate_decision(model="snowflake-decision-fast", state="test", questions={"q1": noul})
+    assert SnowflakeDecisionComponent().to_build_config()["model"]["value"] == "snowflake-decision"
 
     # Component outputs: answers come from the (mocked) real AI_COMPLETE result, not a heuristic.
     import lfx_snowflake.native_category_components.llm_operations.snowflake_decision as dec_mod
@@ -426,16 +431,16 @@ def test_w2_r9_live_bridge_custom_tools_stage_files_and_decision_edge_cases() ->
     assert bad_desc["error_code"] in ("UNSUPPORTED_CAPABILITY", "ERROR_UNSUPPORTED_CAPABILITY")
     assert "parameter of type object" in bad_desc["message"]
 
-    # W2-R9-02: Decision error mapping (including CORTEX_ENABLED_CROSS_REGION), noul criteria validation, and 256 total options cap
+    # W2-R9-02: Decision error mapping (including CORTEX_ENABLED_CROSS_REGION), noul criteria validation, no cap on total options
     err_mapped = SnowflakeDecisionEngine.map_decision_error("Error: CORTEX_ENABLED_CROSS_REGION must be ANY_REGION")
     assert err_mapped["code"] == "CORTEX_ENABLED_CROSS_REGION"
     assert "ANY_REGION" in err_mapped["remediation"]
 
-    with pytest.raises(ValueError, match="both 'true' and 'false'"):
+    with pytest.raises(ValueError, match="a 'true' key, a 'false' key, or both"):
         SnowflakeDecisionEngine.evaluate_decision(
             model="snowflake-decision",
             state="test",
-            questions={"q_noul": {"type": "noul", "instructions": "check", "criteria": {"true": "only true"}}},
+            questions={"q_noul": {"type": "noul", "instructions": "check", "criteria": {"maybe": "unknown key"}}},
         )
 
     many_q = {
@@ -446,13 +451,14 @@ def test_w2_r9_live_bridge_custom_tools_stage_files_and_decision_edge_cases() ->
         }
         for i in range(26)
     }
-    with pytest.raises(ValueError, match="256"):
+    assert len(
         SnowflakeDecisionEngine.evaluate_decision(
             model="snowflake-decision",
             state="test",
             questions=many_q,
             include_none_of_these=False,
-        )
+        )["answers"]
+    ) == 26
 
     # W2-R9-04: LiveBridge stage files with media_filter & DomainAIFunctionEngine backward compatibility
     orig_sql = bridge.execute_sql

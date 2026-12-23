@@ -99,10 +99,9 @@ def _decision_tables(
 class SnowflakeDecisionComponent(Component):
     display_name = "Decision"
     description = (
-        "Official Snowflake Decision component powered by AI_COMPLETE with 'snowflake-decision-fast' "
-        "(low latency, 2..16 choice options, 32k token limit) and 'snowflake-decision' "
-        "(high accuracy, 2..32 choice options, 256 KiB limit), supporting choice, score (0..n-1), "
-        "and noul questions (1..32 questions, max 256 total options), Single State & Table-Level "
+        "Official Snowflake Decision component powered by AI_COMPLETE with 'snowflake-decision', "
+        "supporting choice (2..255 options), score (0..n-1) "
+        "and noul questions (1..64 questions), Single State & Table-Level "
         "Processing, and confidence-based routing."
     )
     icon = "Snowflake"
@@ -121,11 +120,10 @@ class SnowflakeDecisionComponent(Component):
             name="model",
             display_name="Decision Model",
             options=list(SUPPORTED_DECISION_MODELS),
-            value="snowflake-decision-fast",
+            value="snowflake-decision",
             real_time_refresh=True,
             info=(
-                "Select 'snowflake-decision-fast' (default, 2..16 choice options, 32k token limit) "
-                "or 'snowflake-decision' (high accuracy, 2..32 choice options, 256 KiB JSON limit)."
+                "'snowflake-decision': up to 64 questions, 2..255 options, 65,535 tokens for the state plus one question."
             ),
         ),
         DropdownInput(
@@ -186,7 +184,7 @@ class SnowflakeDecisionComponent(Component):
             options=list(SUPPORTED_DECISION_QUESTION_TYPES),
             value="choice",
             real_time_refresh=True,
-            info="Question type: 'choice' (finite options), 'score' (2..10 ordered rubric levels 0..n-1), or 'noul' (probability ~0.08–0.92).",
+            info="Question type: 'choice' (finite options), 'score' (2..255 ordered rubric levels 0..n-1), or 'noul' (probability that a statement is true).",
         ),
         StrInput(
             name="question_id",
@@ -218,10 +216,10 @@ class SnowflakeDecisionComponent(Component):
         ),
         MultilineInput(
             name="questions_json",
-            display_name="Multi-Question Payload JSON (1..32 Questions, max 256 Total Options)",
+            display_name="Multi-Question Payload JSON (1..64 Questions)",
             value=DEFAULT_SUPPORT_TICKET_QUESTIONS,
             info=(
-                "Define 1..32 independent questions ('choice', 'score', 'noul') evaluated in a single AI_COMPLETE call. "
+                "Define 1..64 independent questions ('choice', 'score', 'noul') evaluated in a single AI_COMPLETE call. "
                 "When non-empty, this multi-question object is used."
             ),
         ),
@@ -229,13 +227,13 @@ class SnowflakeDecisionComponent(Component):
             name="confidence_threshold",
             display_name="Confidence Threshold (choice / score)",
             value=0.70,
-            info="Normalized confidence threshold using (n * p_max - 1) / (n - 1).",
+            info="Threshold on the confidence Snowflake returns: 0 when all options are equally likely, near 1 when one dominates.",
         ),
         FloatInput(
             name="noul_threshold",
-            display_name="Noul Probability Threshold (<= 0.92)",
+            display_name="Noul Probability Threshold",
             value=0.70,
-            info="Noul probabilities stay within ~0.08–0.92; thresholds above 0.92 are rejected.",
+            info="High route only when every noul probability reaches this value. Choose it on cases with a known outcome.",
         ),
         BoolInput(
             name="return_error_details",
@@ -288,7 +286,7 @@ class SnowflakeDecisionComponent(Component):
             if field_name == "model" and field_value in SUPPORTED_DECISION_MODELS:
                 build_config["model"]["value"] = field_value
             elif cur_m not in SUPPORTED_DECISION_MODELS:
-                build_config["model"]["value"] = "snowflake-decision-fast"
+                build_config["model"]["value"] = "snowflake-decision"
 
         eval_mode = (
             field_value
@@ -370,7 +368,7 @@ class SnowflakeDecisionComponent(Component):
 
         questions = self._resolve_questions()
         return dict(
-            model=getattr(self, "model", "snowflake-decision-fast") or "snowflake-decision-fast",
+            model=getattr(self, "model", "snowflake-decision") or "snowflake-decision",
             state=state_val,
             questions=questions,
             evaluation_mode=getattr(self, "evaluation_mode", "Single State (Text / JSON Input)")

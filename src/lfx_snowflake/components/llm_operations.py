@@ -4,6 +4,7 @@ from lfx_snowflake import sql_safety as _sql_safety
 
 import ast
 import json
+import math
 import re
 from typing import Any, Callable
 
@@ -907,10 +908,9 @@ CUSTOM_TOOL_WAREHOUSE_MODES: tuple[str, ...] = (
     "Custom",
 )
 
-SUPPORTED_DECISION_MODELS: tuple[str, ...] = (
-    "snowflake-decision-fast",
-    "snowflake-decision",
-)
+SUPPORTED_DECISION_MODELS: tuple[str, ...] = ("snowflake-decision",)
+# Preview model that AI_COMPLETE no longer serves; flows saved with it get an error that names the replacement.
+RETIRED_DECISION_MODELS: tuple[str, ...] = ("snowflake-decision-fast",)
 
 SUPPORTED_DECISION_QUESTION_TYPES: tuple[str, ...] = (
     "choice",
@@ -1413,21 +1413,18 @@ class SnowflakeCustomToolEngine:
 class SnowflakeDecisionEngine:
     """
     Domain engine for `SnowflakeDecisionComponent` (`W2-R9-02` / `LLM-OP-02`) built strictly on
-    official Snowflake Decision models (`snowflake-decision-fast` and `snowflake-decision`) via `AI_COMPLETE`:
-    https://docs.snowflake.com/en/LIMITEDACCESS/snowflake-cortex/ai-complete-snowflake-decision
+    the official Snowflake Decision model (`snowflake-decision`) via `AI_COMPLETE`:
+    https://docs.snowflake.com/en/user-guide/snowflake-cortex/snowflake-decision
     """
 
     SUPPORTED_MODELS: tuple[str, ...] = SUPPORTED_DECISION_MODELS
     QUESTION_TYPES: tuple[str, ...] = SUPPORTED_DECISION_QUESTION_TYPES
     EVALUATION_MODES: tuple[str, ...] = DECISION_EVALUATION_MODES
     QUESTION_ID_REGEX: str = r"^[A-Za-z0-9_-]{1,64}$"
-    MAX_QUESTIONS_PER_REQUEST: int = 32
-    MAX_TOTAL_OPTIONS_PER_REQUEST: int = 256
-    MAX_SCORE_LEVELS: int = 10
+    MAX_QUESTIONS_PER_REQUEST: int = 64
+    MAX_SCORE_LEVELS: int = 255
     MIN_SCORE_LEVELS: int = 2
-    MAX_NOUL_THRESHOLD: float = 0.92
-    MAX_BYTES_DECISION: int = 262_144  # 256 KiB
-    MAX_TOKENS_DECISION_FAST: int = 32_000
+    MAX_NOUL_THRESHOLD: float = 1.0
     FORBIDDEN_PARAMETERS: tuple[str, ...] = (
         "streaming",
         "stream",
@@ -1439,22 +1436,11 @@ class SnowflakeDecisionEngine:
     )
 
     MODEL_SPECS: dict[str, dict[str, Any]] = {
-        "snowflake-decision-fast": {
-            "min_choice_options": 2,
-            "max_choice_options": 16,
-            "max_tokens": 32_000,
-            "max_questions": 32,
-            "max_total_options": 256,
-            "description": "Low-latency, high-throughput decision model (2..16 choice options, 32k token limit).",
-        },
         "snowflake-decision": {
             "min_choice_options": 2,
-            "max_choice_options": 32,
-            "max_bytes": 262_144,
-            "max_tokens_est": 50_000,
-            "max_questions": 32,
-            "max_total_options": 256,
-            "description": "High-accuracy decision model (2..32 choice options, 256 KiB JSON prompt limit).",
+            "max_choice_options": 255,
+            "max_questions": 64,
+            "description": "Decision model (2..255 choice options, 64 questions, 65,535 tokens for the state plus one question).",
         },
     }
 
@@ -1464,12 +1450,11 @@ class SnowflakeDecisionEngine:
             "ALTER ACCOUNT SET CORTEX_ENABLED_CROSS_REGION = 'ANY_REGION';"
         ),
         "INVALID_JSON": "Prompt must be a valid JSON string produced by TO_JSON({'state': ..., 'questions': ...}).",
-        "TOO_MANY_QUESTIONS": "A single decision request supports 1..32 questions and at most 256 total options.",
+        "TOO_MANY_QUESTIONS": "A single decision request supports 1..64 questions.",
         "INVALID_OPTION_COUNT": (
-            "Choice questions require 2..16 options for snowflake-decision-fast or 2..32 for snowflake-decision; "
-            "score questions require 2..10 levels."
+            "Choice questions require 2..255 options; score questions require 2..255 levels."
         ),
-        "INVALID_NOUL_CRITERIA": "Optional noul criteria must be an object containing both 'true' and 'false' keys.",
+        "INVALID_NOUL_CRITERIA": "Optional noul criteria must be an object with a 'true' key, a 'false' key, or both.",
         "UNSUPPORTED_PARAMETER": (
             "Snowflake Decision rejects streaming and guardrails and ignores temperature and top_p."
         ),
@@ -1481,8 +1466,8 @@ class SnowflakeDecisionEngine:
         n = len(vals)
         if n <= 1:
             return 1.0 if n == 1 else 0.0
-        p_max = float(max(vals))
-        return (n * p_max - 1.0) / float(n - 1)
+        entropy = -sum(float(p) * math.log(float(p)) for p in vals if float(p) > 0.0)
+        return 1.0 - entropy / math.log(n)
 
     @staticmethod
     def compute_weighted_score(probabilities: dict[str, float] | list[float]) -> float:
@@ -1521,7 +1506,7 @@ class SnowflakeDecisionEngine:
                 "message": msg,
                 "remediation": cls.OFFICIAL_ERROR_SOLUTIONS["INVALID_OPTION_COUNT"],
             }
-        if "QUESTION" in upper and ("32" in upper or "256" in upper or "LIMIT" in upper):
+        if "QUESTION" in upper and ("64" in upper or "LIMIT" in upper):
             return {
                 "code": "TOO_MANY_QUESTIONS",
                 "message": msg,
@@ -1532,6 +1517,18 @@ class SnowflakeDecisionEngine:
             "message": msg,
             "remediation": cls.OFFICIAL_ERROR_SOLUTIONS["INVALID_JSON"],
         }
+
+    @staticmethod
+    def refuse_retired_model(model: str) -> None:
+        """Never swap the model silently: the two models score the same input differently."""
+        if model in RETIRED_DECISION_MODELS:
+            raise SnowflakeProviderError(
+                ERROR_UNSUPPORTED_CAPABILITY,
+                f"Decision model '{model}' is no longer available. Select 'snowflake-decision' in the node and check the "
+                "confidence thresholds again: the two models score differently.",
+                active_role="CURRENT_ROLE",
+                operation="snowflake_decision_validation",
+            )
 
     @classmethod
     def normalize_and_validate_questions(
@@ -1545,7 +1542,8 @@ class SnowflakeDecisionEngine:
     ) -> tuple[dict[str, dict[str, Any]], list[str]]:
         import re
 
-        norm_model = (model or "snowflake-decision-fast").strip()
+        norm_model = (model or "snowflake-decision").strip()
+        cls.refuse_retired_model(norm_model)
         if norm_model not in cls.SUPPORTED_MODELS:
             raise SnowflakeProviderError(
                 ERROR_UNSUPPORTED_CAPABILITY,
@@ -1556,10 +1554,10 @@ class SnowflakeDecisionEngine:
         if noul_threshold <= 0.0 or noul_threshold > cls.MAX_NOUL_THRESHOLD:
             raise ValueError(
                 f"noul_threshold must be between 0.01 and {cls.MAX_NOUL_THRESHOLD} "
-                f"(noul probabilities stay within ~0.08–0.92; got {noul_threshold})."
+                f"(noul is a probability; got {noul_threshold})."
             )
         if not isinstance(questions, dict) or not questions:
-            raise ValueError("Decision request requires 1..32 questions in 'questions'.")
+            raise ValueError("Decision request requires 1..64 questions in 'questions'.")
         if len(questions) > cls.MAX_QUESTIONS_PER_REQUEST:
             raise ValueError(
                 f"Decision request exceeds maximum of {cls.MAX_QUESTIONS_PER_REQUEST} questions (got {len(questions)})."
@@ -1569,7 +1567,6 @@ class SnowflakeDecisionEngine:
         min_choice = cls.MODEL_SPECS[norm_model]["min_choice_options"]
         normalized: dict[str, dict[str, Any]] = {}
         warnings: list[str] = []
-        total_options = 0
 
         for qid, qraw in questions.items():
             if not isinstance(qid, str) or not re.match(cls.QUESTION_ID_REGEX, qid):
@@ -1606,7 +1603,6 @@ class SnowflakeDecisionEngine:
                         f"Choice question '{qid}' has {opt_count} options; model '{norm_model}' requires "
                         f"{min_choice}..{max_choice} options."
                     )
-                total_options += opt_count
                 normalized[qid] = {
                     "type": "choice",
                     "instructions": instructions,
@@ -1616,14 +1612,13 @@ class SnowflakeDecisionEngine:
                 raw_crit = qraw.get("criteria")
                 if not isinstance(raw_crit, list) or not all(isinstance(x, str) and x.strip() for x in raw_crit):
                     raise ValueError(
-                        f"Score question '{qid}' requires 'criteria' as an ordered list of 2..10 level descriptions."
+                        f"Score question '{qid}' requires 'criteria' as an ordered list of 2..255 level descriptions."
                     )
                 lvl_count = len(raw_crit)
                 if lvl_count < cls.MIN_SCORE_LEVELS or lvl_count > cls.MAX_SCORE_LEVELS:
                     raise ValueError(
                         f"Score question '{qid}' has {lvl_count} levels; must have {cls.MIN_SCORE_LEVELS}..{cls.MAX_SCORE_LEVELS} levels."
                     )
-                total_options += lvl_count
                 normalized[qid] = {
                     "type": "score",
                     "instructions": instructions,
@@ -1636,33 +1631,12 @@ class SnowflakeDecisionEngine:
                     "instructions": instructions,
                 }
                 if raw_crit is not None and raw_crit != {}:
-                    if not isinstance(raw_crit, dict) or "true" not in raw_crit or "false" not in raw_crit:
+                    if not isinstance(raw_crit, dict) or not set(raw_crit) <= {"true", "false"}:
                         raise ValueError(
-                            f"Noul question '{qid}' optional 'criteria' must be an object containing both 'true' and 'false' keys."
+                            f"Noul question '{qid}' optional 'criteria' must be an object with a 'true' key, a 'false' key, or both."
                         )
-                    q_entry["criteria"] = {
-                        "true": str(raw_crit["true"]),
-                        "false": str(raw_crit["false"]),
-                    }
-                total_options += 2
+                    q_entry["criteria"] = {str(k): str(v) for k, v in raw_crit.items()}
                 normalized[qid] = q_entry
-
-        if total_options > cls.MAX_TOTAL_OPTIONS_PER_REQUEST:
-            raise ValueError(
-                f"Total options across all questions is {total_options}, exceeding the maximum of {cls.MAX_TOTAL_OPTIONS_PER_REQUEST}."
-            )
-
-        payload_bytes = len(json.dumps({"state": state, "questions": normalized}).encode("utf-8"))
-        if norm_model == "snowflake-decision" and payload_bytes > cls.MAX_BYTES_DECISION:
-            raise ValueError(
-                f"Decision payload size ({payload_bytes} bytes) exceeds 256 KiB ({cls.MAX_BYTES_DECISION} bytes) limit."
-            )
-        if norm_model == "snowflake-decision-fast":
-            est_tokens = payload_bytes // 4
-            if est_tokens > cls.MAX_TOKENS_DECISION_FAST:
-                raise ValueError(
-                    f"Decision payload (~{est_tokens} tokens) exceeds {cls.MAX_TOKENS_DECISION_FAST} token limit for snowflake-decision-fast."
-                )
 
         return normalized, warnings
 
@@ -1687,7 +1661,7 @@ class SnowflakeDecisionEngine:
     def build_decision_sql(
         cls,
         *,
-        model: str = "snowflake-decision-fast",
+        model: str = "snowflake-decision",
         state: Any = "",
         questions: dict[str, Any] | None = None,
         include_none_of_these: bool = False,
@@ -1729,7 +1703,7 @@ class SnowflakeDecisionEngine:
     def build_table_decision_sql(
         cls,
         *,
-        model: str = "snowflake-decision-fast",
+        model: str = "snowflake-decision",
         database: str = "SNOWFLAKE_LANGFLOW",
         schema: str = "CORE",
         table_name: str = "SUPPORT_TICKETS",
@@ -1841,7 +1815,7 @@ class SnowflakeDecisionEngine:
     def evaluate_decision(
         cls,
         *,
-        model: str = "snowflake-decision-fast",
+        model: str = "snowflake-decision",
         state: Any = None,
         questions: dict[str, Any] | None = None,
         evaluation_mode: str = "Single State (Text / JSON Input)",
@@ -1872,14 +1846,15 @@ class SnowflakeDecisionEngine:
         if engine_mode and "SystemOne" in engine_mode:
             raise SnowflakeProviderError(
                 ERROR_UNSUPPORTED_CAPABILITY,
-                "Cortex SystemOne API (Jev-compatible) has been removed. Use official 'snowflake-decision-fast' or 'snowflake-decision'.",
+                "Cortex SystemOne API (Jev-compatible) has been removed. Use the official 'snowflake-decision'.",
                 active_role=active_role,
                 operation="snowflake_decision_evaluate",
             )
-        eff_model = (model or "snowflake-decision-fast").strip()
+        eff_model = (model or "snowflake-decision").strip()
+        cls.refuse_retired_model(eff_model)
         if eff_model not in cls.SUPPORTED_MODELS:
             if branches_csv is not None or input_context is not None:
-                eff_model = "snowflake-decision-fast"
+                eff_model = "snowflake-decision"
             else:
                 raise SnowflakeProviderError(
                     ERROR_UNSUPPORTED_CAPABILITY,

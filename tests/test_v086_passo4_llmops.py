@@ -31,7 +31,7 @@ LIVE_DETECT_WRAPPED = (
 )
 PII = ("John Smith", "john.smith@example.com", "Mike", "(415) 450-0973", "450-0973")
 
-# Live: AI_COMPLETE(model => 'snowflake-decision-fast', ..., return_error_details => TRUE).
+# Live shape: AI_COMPLETE(model => 'snowflake-decision', ..., return_error_details => TRUE).
 LIVE_DECISION = json.dumps(
     {
         "value": {

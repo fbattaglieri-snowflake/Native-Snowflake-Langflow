@@ -622,7 +622,7 @@ def test_w2_r2_01_02_03_model_catalog_and_dynamic_update_build_config() -> None:
 
     dec_comp = SnowflakeDecisionComponent()
     dec_cfg = dec_comp.to_build_config()
-    assert dec_cfg["model"]["options"] == ["snowflake-decision-fast", "snowflake-decision"]
+    assert dec_cfg["model"]["options"] == ["snowflake-decision"]
     dec_comp.update_build_config(dec_cfg, "score", "question_type")
     assert dec_cfg["include_none_of_these"]["show"] is False
     dec_comp.update_build_config(dec_cfg, "Table-Level Processing (Database.Schema.Table)", "evaluation_mode")

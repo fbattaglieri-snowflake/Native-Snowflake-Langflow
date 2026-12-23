@@ -476,7 +476,7 @@ SNOWFLAKE_BUNDLE_COMPONENTS: tuple[BundleComponentSpec, ...] = (
         display_name="Decision",
         category="LLM Operations",
         release_phase="W2-R9",
-        description="Official Snowflake AI_COMPLETE decision router (snowflake-decision-fast and snowflake-decision) with choice, score, and noul questions, normalized confidence formula, and high/low confidence routing.",
+        description="Official Snowflake AI_COMPLETE decision router (snowflake-decision) with choice, score, and noul questions and high/low confidence routing.",
         required_privileges=("CORTEX AI_COMPLETE",),
     ),
     BundleComponentSpec(
