@@ -19,6 +19,9 @@ Read the failing node's output first: `client.run(...)["errors"]` names the node
 | A long prompt or result looks cut at about 6,000 characters in the run output | The run log shortens long values for display | Nothing to fix: the next node receives the whole value |
 | A `CALL` receives its arguments in the wrong order | Old image: bind order was arbitrary before the 2026-11-14 fix | Update the image; values follow the order the links were created |
 | An AI function or a search gets a blob of JSON with `sql` and `active_role` in it | The `message` output of `SQL Statement` was linked | Link the `rows` output instead |
+| `unknown model "snowflake-decision-fast"` | The preselected Decision model is not part of the Public Preview | Set `model` to `snowflake-decision`, then check your thresholds again: the two models score differently |
+| `Component ... has not been built yet` after a `Decision` | A node on the route not taken also has inputs from other nodes, so it still runs | Keep only nodes fed by the route on each branch, or use one common last step and pass it the `summary` |
+| A flow published as an MCP tool answers `Flow with name '...' not found` | The server cuts tool names at 30 characters | Use a shorter `action_name` |
 | `No node type '...'` | Wrong component type | `lf.py nodes <text>` |
 | `... has no field '...'` / `... has no output '...'` | Wrong field or port name | `lf.py node <Type>` |
 | The canvas shows "Some connections were removed" | The flow was saved without the canvas repair | Save through `Client.save` (it applies the repair) |

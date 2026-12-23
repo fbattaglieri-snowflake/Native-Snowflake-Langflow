@@ -173,6 +173,7 @@ flowchart TB
 | Memories | Memories page | The `+ ❄️ Snowflake` menu lists only what is created (chat-window type points to `Message History`), reopens after the wizard is closed, the wizard closes after a successful create, and the detail view lists the rows read from the memory table. |
 | Models & Agents | Message History outputs | `Chat History` returns a plain transcript for prompts, `Stored Message` the stored text; the full record is on `Table Records`. A `Store` node writes once per run whatever the number of outputs evaluated. |
 | Models & Agents | Message History conversations | `Conversation Name` gives a node its own window inside the session, so parallel branches of one flow do not read each other's messages. |
+| LLM Operations | Decision model | Use `snowflake-decision` (Public Preview). `snowflake-decision-fast`, still the preselected value, is not part of the Public Preview and fails with `unknown model`. The node checks the preview-time limits (32 questions, 32 options), which are stricter than the ones documented today (64 questions, 255 options). |
 | LLM Operations | Decision `Summary (text)` output | One readable line per question instead of the full decision object. |
 | Data Sources | Cortex Analyst output | Called through the REST API. Outside Tool Mode the `Message` output is the full API record as JSON (request, generated SQL, result rows); this is expected. |
 | Stages & Volumes | External volumes | Creation is implemented but **not tested** against a real cloud bucket. |

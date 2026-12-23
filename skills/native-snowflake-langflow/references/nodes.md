@@ -267,6 +267,8 @@ Outputs: `message` (Message), `telemetry` (JSON)
 
 Official Snowflake Decision component powered by AI_COMPLETE with 'snowflake-decision-fast' (low latency, 2..16 choice options, 32k token limit) and 'snowflake-decision' (high accuracy, 2..32 choice options, 256 KiB limit), supporting choice, score (0..n-1)...
 
+**Set `model` to `snowflake-decision`.** The preselected `snowflake-decision-fast` is not part of the Public Preview and fails with `unknown model`.
+
 Outputs: `decision_object` (JSON), `high_confidence_route` (JSON), `low_confidence_route` (JSON), `summary` (Message), `table_decisions` (Table)
 
 | Field | Default | Choices | Accepts |

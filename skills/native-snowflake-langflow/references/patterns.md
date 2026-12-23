@@ -131,7 +131,7 @@ extract = g.add("SnowflakeAIFunction", {"ai_function": "AI_EXTRACT", "return_as_
     "asset": "Which machine does RAW_TEXT mention? Answer with one code: PRESS_A12, CONVEYOR_B3, CHILLER_C7, ROBOT_ARM_D2 or PACKER_E5",
     "problem": "Describe the fault reported in RAW_TEXT in one short sentence"})}, name="AI_EXTRACT", x=1000, y=-350)
 g.link(nxt, "rows", extract, "input_text")
-severity = g.add("SnowflakeDecision", {"model": "snowflake-decision-fast", "include_none_of_these": False, "questions_json": json.dumps({
+severity = g.add("SnowflakeDecision", {"model": "snowflake-decision", "include_none_of_these": False, "questions_json": json.dumps({
     "severity": {"type": "choice", "instructions": "How severe is the fault described in this message?",
                  "criteria": {"critical": "production is stopped or people are at risk",
                               "high": "a safety device or a key machine misbehaves but production still runs",
@@ -220,7 +220,7 @@ only the branch that matches `confidence_threshold`. No proxy needed.
 ```python
 g = Graph(c, "P5")
 ask = g.add("ChatInput", {"input_value": "The E5 packer makes a light rattling noise. No hurry."})
-route = g.add("SnowflakeDecision", {"model": "snowflake-decision-fast", "include_none_of_these": False,
+route = g.add("SnowflakeDecision", {"model": "snowflake-decision", "include_none_of_these": False,
                                     "confidence_threshold": 0.6, "questions_json": json.dumps({
     "urgent": {"type": "noul", "instructions": "Does this report describe a stopped line or a risk for people?"}})},
     name="Urgent?", x=450)

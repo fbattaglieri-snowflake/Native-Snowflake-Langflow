@@ -102,6 +102,8 @@ print(result["errors"] or result["nodes"]["Chat Output"]["outputs"]["message"])
 - **Do not use the `Postgres` node**: it cannot run statements.
 - **Decision** answers `choice`, `score` or `noul` (a yes probability) questions. The `summary` output is one
   readable line per question; `high_confidence_route` / `low_confidence_route` run only the chosen branch.
+  Always set `model` to `snowflake-decision`: the preselected `snowflake-decision-fast` is not part of the Public Preview and fails.
+  Routes follow the confidence, not the chosen option: to branch on a yes/no, ask one `noul` question.
 - **Triggers** create Snowflake objects (stream, task, alert) the first time the flow runs. Save a trigger
   with `status_mode` `Paused` unless the user asked for it to be live, and say what it will create.
 - **Long runs.** `client.run` polls for events, because the Snowflake ingress cuts a single response after

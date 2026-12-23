@@ -1725,7 +1725,7 @@
         "trace_as_metadata": true,
         "track_in_telemetry": true,
         "type": "str",
-        "value": "snowflake-decision-fast"
+        "value": "snowflake-decision"
        },
        "noul_threshold": {
         "_input_type": "FloatInput",
